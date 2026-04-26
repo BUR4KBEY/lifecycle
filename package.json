@@ -1,0 +1,24 @@
+{
+  "name": "@burakbey/lifecycle",
+  "type": "module",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "rm -rf dist && tsc -p ."
+  },
+  "keywords": [
+    "lifecycle",
+    "graceful",
+    "shutdown",
+    "exit"
+  ],
+  "author": "BURAKBEY",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.3"
+  }
+}
