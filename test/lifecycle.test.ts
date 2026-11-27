@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { test, vi } from "vitest";
 import { Lifecycle } from "../src/index.js";
 
 const quiet = { exitOnShutdown: false, log: () => {} };
@@ -165,8 +165,10 @@ test("a stop() that finishes in time is never aborted afterwards", async () => {
 	assert.equal(signal?.aborted, false);
 });
 
-test("a second shutdown() waits for the first before exiting", async (t) => {
-	const exit = t.mock.method(process, "exit", () => undefined as never);
+test("a second shutdown() waits for the first before exiting", async () => {
+	const exit = vi
+		.spyOn(process, "exit")
+		.mockImplementation(() => undefined as never);
 	let finishStop!: () => void;
 	let stopped = false;
 	const lc = new Lifecycle({ log: () => {} }).register({
@@ -184,17 +186,19 @@ test("a second shutdown() waits for the first before exiting", async (t) => {
 	const first = lc.shutdown();
 	const second = lc.shutdown();
 	await sleep(10);
-	assert.equal(exit.mock.callCount(), 0, "exited while db was stopping");
+	assert.equal(exit.mock.calls.length, 0, "exited while db was stopping");
 	assert.equal(lc.isDraining(), true);
 
 	finishStop();
 	await Promise.all([first, second]);
 	assert.equal(stopped, true);
-	assert.deepEqual(exit.mock.calls[0]?.arguments, [0]);
+	assert.deepEqual(exit.mock.calls[0], [0]);
 });
 
-test("the shutdown deadline also covers a start() that never settles", async (t) => {
-	const exit = t.mock.method(process, "exit", () => undefined as never);
+test("the shutdown deadline also covers a start() that never settles", async () => {
+	const exit = vi
+		.spyOn(process, "exit")
+		.mockImplementation(() => undefined as never);
 	let release!: () => void;
 	const lc = new Lifecycle({ ...quiet, shutdownTimeoutMs: 20 }).register({
 		name: "hung",
@@ -207,7 +211,7 @@ test("the shutdown deadline also covers a start() that never settles", async (t)
 	const starting = lc.start();
 	const stopping = lc.shutdown();
 	await sleep(40);
-	assert.deepEqual(exit.mock.calls[0]?.arguments, [1]);
+	assert.deepEqual(exit.mock.calls[0], [1]);
 
 	release();
 	await Promise.all([starting, stopping]);
