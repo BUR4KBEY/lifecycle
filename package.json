@@ -7,7 +7,12 @@
 	"types": "dist/index.d.ts",
 	"scripts": {
 		"build": "rm -rf dist && tsc -p .",
-		"format": "biome check --write"
+		"format": "biome check --write",
+		"lint": "biome check",
+		"typecheck": "tsc -p . --noEmit"
+	},
+	"engines": {
+		"node": ">=22.12.0"
 	},
 	"keywords": [
 		"lifecycle",
@@ -18,9 +23,10 @@
 	"author": "BURAKBEY",
 	"license": "MIT",
 	"devDependencies": {
-		"@biomejs/biome": "2.4.14",
-		"@types/node": "^25.6.0",
-		"tsx": "^4.21.0",
-		"typescript": "^6.0.3"
-	}
+		"@biomejs/biome": "2.6.9",
+		"@types/node": "^26.6.10",
+		"tsx": "^4.23.15",
+		"typescript": "^7.0.2"
+	},
+	"packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975"
 }
