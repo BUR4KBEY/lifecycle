@@ -2,9 +2,13 @@
 	"name": "@burakbey/lifecycle",
 	"type": "module",
 	"version": "1.0.0",
-	"description": "",
+	"description": "Graceful, phase-ordered startup and shutdown for Node.js services",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
+	"files": [
+		"dist"
+	],
+	"sideEffects": false,
 	"scripts": {
 		"build": "rm -rf dist && tsc -p .",
 		"format": "biome check --write",
@@ -23,6 +27,14 @@
 	],
 	"author": "BURAKBEY",
 	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/BUR4KBEY/lifecycle.git"
+	},
+	"bugs": {
+		"url": "https://github.com/BUR4KBEY/lifecycle/issues"
+	},
+	"homepage": "https://github.com/BUR4KBEY/lifecycle#readme",
 	"devDependencies": {
 		"@biomejs/biome": "2.6.9",
 		"@types/node": "^26.6.10",
