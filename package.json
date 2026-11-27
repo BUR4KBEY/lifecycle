@@ -9,7 +9,8 @@
 		"build": "rm -rf dist && tsc -p .",
 		"format": "biome check --write",
 		"lint": "biome check",
-		"typecheck": "tsc -p . --noEmit"
+		"typecheck": "tsc -p . --noEmit && tsc -p test",
+		"test": "tsx --test test/*.test.ts"
 	},
 	"engines": {
 		"node": ">=22.12.0"

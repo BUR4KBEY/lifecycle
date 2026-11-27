@@ -199,7 +199,9 @@ export type ResourceStatus = {
 	state: ResourceState;
 };
 
-type RegisteredResource = Resource & {
+type RegisteredResource = {
+	/** The caller's object, kept by reference so methods keep their `this`. */
+	resource: Resource;
 	phase: number;
 	state: ResourceState;
 	/**
@@ -218,8 +220,8 @@ type RegisteredResource = Resource & {
  * const lifecycle = new Lifecycle({ shutdownTimeoutMs: 30_000 });
  *
  * lifecycle
- *   .register({ name: 'db',     phase: 10, start: db.connect,    stop: db.disconnect })
- *   .register({ name: 'server', phase: 20, start: server.listen, stop: server.close  });
+ *   .register({ name: 'db',     phase: 10, start: () => db.connect(),    stop: () => db.disconnect() })
+ *   .register({ name: 'server', phase: 20, start: () => server.listen(), stop: () => server.close()  });
  *
  * lifecycle.bindSignals();
  * await lifecycle.start();
@@ -229,7 +231,8 @@ export class Lifecycle {
 	private readonly resources: RegisteredResource[] = [];
 
 	private started = false;
-	private shuttingDown = false;
+	/** Set on the first shutdown; later callers await the same run. */
+	private shutdownPromise?: Promise<void>;
 	private signalsBound = false;
 
 	private readonly shutdownTimeoutMs: number;
@@ -265,7 +268,7 @@ export class Lifecycle {
 		}
 
 		this.resources.push({
-			...resource,
+			resource,
 			phase: resource.phase ?? 0,
 			state: "registered",
 		});
@@ -291,7 +294,7 @@ export class Lifecycle {
 		this.resources.sort((a, b) => a.phase - b.phase);
 
 		for (const [phase, group] of groupByPhase(this.resources)) {
-			if (this.shuttingDown) break;
+			if (this.shutdownPromise) break;
 
 			const results = await Promise.allSettled(
 				group.map((r) => this._startOne(r)),
@@ -324,11 +327,14 @@ export class Lifecycle {
 	 * stop failures are caught, logged, and marked as `failed` — shutdown always
 	 * continues to the next phase regardless of errors.
 	 *
-	 * Calling `shutdown()` more than once is a no-op.
+	 * Calling `shutdown()` again (or receiving another bound signal) while a
+	 * shutdown is running does not start a second one: every call waits for
+	 * the same shutdown to finish.
 	 *
-	 * If a resource's `stop()` is still running when a signal arrives during
-	 * startup, shutdown waits for the in-flight `start()` to settle first so
-	 * that every resource is in a defined state before being stopped.
+	 * If a resource's `start()` is still running when shutdown begins, shutdown
+	 * waits for it to settle first so that every resource is in a defined state
+	 * before being stopped. The {@link LifecycleOptions.shutdownTimeoutMs}
+	 * deadline covers this wait too.
 	 *
 	 * If {@link LifecycleOptions.exitOnShutdown} is `true` (default),
 	 * `process.exit(0)` is called once all resources have stopped.
@@ -344,9 +350,10 @@ export class Lifecycle {
 	/**
 	 * Binds OS signals to trigger graceful shutdown.
 	 *
-	 * Each signal is bound with `process.once` — only the first signal triggers
-	 * shutdown; subsequent signals while shutdown is already in progress are
-	 * ignored.
+	 * Each signal is bound with `process.once`. The first bound signal starts
+	 * shutdown; a different bound signal arriving afterwards waits for that same
+	 * shutdown. Repeating the same signal falls back to Node's default handling,
+	 * which terminates the process immediately (e.g. a second Ctrl+C).
 	 *
 	 * Calling `bindSignals()` more than once is a no-op.
 	 * Calls can be chained with {@link register}.
@@ -398,7 +405,7 @@ export class Lifecycle {
 	 * ```
 	 */
 	isDraining(): boolean {
-		return this.shuttingDown;
+		return this.shutdownPromise !== undefined;
 	}
 
 	/**
@@ -419,7 +426,7 @@ export class Lifecycle {
 	 */
 	status(): ResourceStatus[] {
 		return this.resources.map((r) => ({
-			name: r.name,
+			name: r.resource.name,
 			phase: r.phase,
 			state: r.state,
 		}));
@@ -431,31 +438,22 @@ export class Lifecycle {
 	 *
 	 * Kept separate from the public `shutdown()` so that startup rollbacks
 	 * never trigger `process.exit` — the error is re-thrown to the caller instead.
+	 *
+	 * The first call runs the shutdown; every later call returns the same promise,
+	 * so a second `shutdown()` cannot resolve (and exit) while the first is
+	 * still stopping resources.
 	 */
-	private async _doShutdown(): Promise<void> {
-		if (this.shuttingDown) return;
-		this.shuttingDown = true;
+	private _doShutdown(): Promise<void> {
+		this.shutdownPromise ??= this._runShutdown();
+		return this.shutdownPromise;
+	}
 
+	private async _runShutdown(): Promise<void> {
 		this.log("shutdown initiated");
 
-		// Wait for any resource whose start() is still in flight.
-		//
-		// Without this, a concurrent shutdown (e.g. triggered by a signal arriving
-		// during startup) could attempt to stop a resource before its start() has
-		// settled, leaving it in an undefined state — started but not tracked as such.
-		//
-		// We await individual startPromises (not the whole start() loop) to avoid
-		// a deadlock when _doShutdown is called from within start() on failure.
-		const inFlight = this.resources
-			.filter((r) => r.state === "starting" && r.startPromise)
-			.map((r) => r.startPromise?.catch(() => {}));
-
-		if (inFlight.length > 0) {
-			await Promise.all(inFlight);
-		}
-
-		// Start a global watchdog. If the full shutdown sequence exceeds the
-		// configured deadline, we force-kill the process to avoid indefinite hangs.
+		// Start a global watchdog. If the full shutdown sequence (including the
+		// wait for in-flight starts below) exceeds the configured deadline, we
+		// force-kill the process to avoid indefinite hangs.
 		// unref() so the timer itself does not keep the event loop alive.
 		const globalTimer = setTimeout(() => {
 			this.log("global shutdown timeout reached — forcing exit");
@@ -464,6 +462,22 @@ export class Lifecycle {
 		globalTimer.unref();
 
 		try {
+			// Wait for any resource whose start() is still in flight.
+			//
+			// Without this, a concurrent shutdown (e.g. triggered by a signal arriving
+			// during startup) could attempt to stop a resource before its start() has
+			// settled, leaving it in an undefined state — started but not tracked as such.
+			//
+			// We await individual startPromises (not the whole start() loop) to avoid
+			// a deadlock when _doShutdown is called from within start() on failure.
+			const inFlight = this.resources
+				.filter((r) => r.state === "starting" && r.startPromise)
+				.map((r) => r.startPromise?.catch(() => {}));
+
+			if (inFlight.length > 0) {
+				await Promise.all(inFlight);
+			}
+
 			// Stop in descending phase order; resources within the same phase
 			// are stopped concurrently. Failures are caught per-resource so that
 			// one stuck resource cannot block the rest of the shutdown sequence.
@@ -482,17 +496,15 @@ export class Lifecycle {
 							r.state = "stopped";
 						} catch (err) {
 							r.state = "failed";
-							this.log(`error stopping "${r.name}": ${String(err)}`);
+							this.log(`error stopping "${r.resource.name}": ${String(err)}`);
 						}
 					}),
 				);
 			}
 
-			clearTimeout(globalTimer);
 			this.log("shutdown complete");
-		} catch (err) {
+		} finally {
 			clearTimeout(globalTimer);
-			throw err;
 		}
 	}
 
@@ -500,27 +512,34 @@ export class Lifecycle {
 	 * Starts a single resource, tracks its promise for concurrent-shutdown safety,
 	 * and transitions its state accordingly.
 	 */
-	private async _startOne(r: RegisteredResource): Promise<void> {
-		if (!r.start) return;
+	private _startOne(r: RegisteredResource): Promise<void> {
+		const { resource } = r;
+
+		// Nothing to start: the resource is live as soon as its phase is reached,
+		// so shutdown still calls its stop().
+		if (!resource.start) {
+			r.state = "started";
+			return Promise.resolve();
+		}
 
 		r.state = "starting";
-		this.log(`starting "${r.name}"`);
+		this.log(`starting "${resource.name}"`);
 
 		// Store the promise on the resource so _doShutdown can await it
 		// if a signal arrives while this start() is still in progress.
-		const p = r.start().then(
-			() => {
+		// The async IIFE also turns a synchronous throw into a rejection.
+		r.startPromise = (async () => {
+			try {
+				await resource.start?.();
 				r.state = "started";
-			},
-			(err: unknown) => {
+			} catch (err) {
 				r.state = "failed";
-				this.log(`"${r.name}" failed to start: ${String(err)}`);
+				this.log(`"${resource.name}" failed to start: ${String(err)}`);
 				throw err;
-			},
-		);
+			}
+		})();
 
-		r.startPromise = p;
-		return p;
+		return r.startPromise;
 	}
 
 	/**
@@ -532,26 +551,37 @@ export class Lifecycle {
 	 * lifecycle moves on regardless of whether the resource respects the signal.
 	 */
 	private async _stopWithTimeout(r: RegisteredResource): Promise<void> {
-		this.log(`stopping "${r.name}"`);
+		const { resource } = r;
+		this.log(`stopping "${resource.name}"`);
 
-		if (!r.stop) return;
-		if (!r.timeoutMs) return r.stop();
+		if (!resource.stop) return;
+		const { timeoutMs } = resource;
+		if (!timeoutMs) return resource.stop();
 
 		const ac = new AbortController();
+		let timer: NodeJS.Timeout | undefined;
 
-		return Promise.race([
-			r.stop(ac.signal),
-			new Promise<never>((_, reject) =>
-				setTimeout(() => {
-					// Signal the resource to cancel in-flight work cooperatively …
-					ac.abort();
-					// … then reject regardless, so the lifecycle can continue.
-					reject(
-						new Error(`"${r.name}" stop() timed out after ${r.timeoutMs}ms`),
-					);
-				}, r.timeoutMs),
-			),
-		]);
+		try {
+			await Promise.race([
+				resource.stop(ac.signal),
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(() => {
+						// Signal the resource to cancel in-flight work cooperatively …
+						ac.abort();
+						// … then reject regardless, so the lifecycle can continue.
+						reject(
+							new Error(
+								`"${resource.name}" stop() timed out after ${timeoutMs}ms`,
+							),
+						);
+					}, timeoutMs);
+				}),
+			]);
+		} finally {
+			// A stop() that finished in time must not leave the timer holding the
+			// event loop open, nor abort its signal after the fact.
+			clearTimeout(timer);
+		}
 	}
 
 	/** Formats and emits a log line via the configured {@link LogFn}. */
