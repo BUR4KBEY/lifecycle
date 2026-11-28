@@ -1,7 +1,7 @@
 {
 	"name": "@burakbey/lifecycle",
 	"type": "module",
-	"version": "1.0.0",
+	"version": "2.0.0",
 	"description": "Graceful, phase-ordered startup and shutdown for Node.js services",
 	"main": "dist/index.js",
 	"types": "dist/index.d.ts",
