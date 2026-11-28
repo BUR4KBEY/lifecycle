@@ -25,7 +25,11 @@
 		"shutdown",
 		"exit"
 	],
-	"author": "BURAKBEY",
+	"author": {
+		"name": "BurakBey",
+		"url": "https://burakbey.dev"
+	},
+	"funding": "https://burakbey.dev",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
