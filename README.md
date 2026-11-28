@@ -1,10 +1,15 @@
-# @burakbey/lifecycle
+[![NPM Version](https://img.shields.io/npm/v/%40burakbey%2Flifecycle?style=for-the-badge&logo=npm&color=blue&cacheSeconds=3600)](https://npmjs.com/package/@burakbey/lifecycle)
+[![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/bur4kbey/lifecycle/test.yml?style=for-the-badge&label=tests&cacheSeconds=3600)](https://github.com/BUR4KBEY/lifecycle/actions/workflows/test.yml)
+[![GitHub License](https://img.shields.io/github/license/bur4kbey/lifecycle?style=for-the-badge)](https://github.com/BUR4KBEY/lifecycle/blob/main/LICENSE)
+[![GitHub Repo stars](https://img.shields.io/github/stars/bur4kbey/lifecycle?style=for-the-badge&label=%E2%AD%90%20STARS&color=yellow&cacheSeconds=3600)](https://github.com/BUR4KBEY/lifecycle)
+
+# ♻️ [@burakbey/lifecycle](https://npmjs.com/package/@burakbey/lifecycle)
 
 Graceful, phase-ordered startup and shutdown for Node.js services.
 
 Resources start in ascending `phase` order and stop in descending order. Resources in the same phase start and stop concurrently. A failed start rolls back everything already started, and OS signals trigger a graceful shutdown with a hard deadline.
 
-## Install
+## 🚀 Installation
 
 ```sh
 pnpm add @burakbey/lifecycle
@@ -12,7 +17,7 @@ pnpm add @burakbey/lifecycle
 
 Requires Node.js 22.12 or newer. The package is ESM; `require("@burakbey/lifecycle")` also works on those versions because Node loads ES modules through `require()`.
 
-## Usage
+## 📝 Example Usage
 
 ```ts
 import { Lifecycle } from "@burakbey/lifecycle";
@@ -38,7 +43,7 @@ lifecycle.bindSignals(); // SIGTERM, SIGINT, SIGQUIT
 await lifecycle.start();
 ```
 
-## API
+## 📖 API
 
 ### `new Lifecycle(options?)`
 
@@ -68,6 +73,6 @@ Adds a resource; chainable. Throws once `start()` has been called. The object is
 - `isDraining()`: `true` from the moment shutdown begins; use it to fail health checks.
 - `status()`: `{ name, phase, state }` for each resource. States: `registered`, `starting`, `started`, `stopping`, `stopped`, `failed`.
 
-## License
+## 📄 License
 
 MIT
