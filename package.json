@@ -40,7 +40,7 @@
 	},
 	"homepage": "https://github.com/BUR4KBEY/lifecycle#readme",
 	"devDependencies": {
-		"@biomejs/biome": "2.6.9",
+		"@biomejs/biome": "2.6.10",
 		"@types/node": "^26.6.10",
 		"@vitest/coverage-v8": "^5.1.2",
 		"typescript": "^7.0.2",
